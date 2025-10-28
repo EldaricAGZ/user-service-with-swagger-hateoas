@@ -1,18 +1,24 @@
 package com.example.web.controller;
 
 import com.example.service.UserService;
+import com.example.web.dto.UserDto;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
+import org.springframework.hateoas.EntityModel;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import com.example.web.dto.UserDto;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+
+import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.*;
 
 @RestController
-@RequestMapping("api/users/")
+@RequestMapping("api/users")
 public class UserController {
 
     private final UserService userService;
@@ -22,32 +28,92 @@ public class UserController {
         this.userService = userService;
     }
 
+    @Operation(summary = "Создать пользователя по данным из тела запроса")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Пользователь создан"),
+            @ApiResponse(responseCode = "400", description = "Ввели не валидные данные пользователя")
+    })
     @PostMapping()
-    public ResponseEntity<Map<String, String>> createUser(@RequestBody @Valid UserDto userDto) {
+    public ResponseEntity<EntityModel<Map<String, String>>> createUser(@RequestBody @Valid UserDto userDto) {
         String id = userService.createUser(userDto);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Map.of("message", "User created", "id", id));
+        EntityModel<Map<String, String>> model = EntityModel.of(
+                Map.of("message", "User created", "id", id)
+        );
+        model.add(linkTo(methodOn(UserController.class).getUser(id)).withSelfRel());
+        model.add(linkTo(methodOn(UserController.class).getAllUsers()).withRel("all-users"));
+
+        return ResponseEntity.created(linkTo(methodOn(UserController.class).getUser(id)).toUri())
+                .body(model);
     }
 
+    @Operation(summary = "Получить пользователя по ID")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Пользователь найден"),
+            @ApiResponse(responseCode = "404", description = "Пользователь не найден")
+    })
     @GetMapping("/{id}")
-    public ResponseEntity<UserDto> getUser(@PathVariable String id) {
-        return ResponseEntity.ok(userService.getUserById(id));
+    public ResponseEntity<EntityModel<UserDto>> getUser(@PathVariable String id) {
+        UserDto userById = userService.getUserById(id);
+
+        EntityModel<UserDto> model = EntityModel.of(userById);
+
+        model.add(linkTo(methodOn(UserController.class).getUser(id)).withSelfRel());
+        model.add(linkTo(methodOn(UserController.class).getAllUsers()).withRel("all-users"));
+        model.add(linkTo(methodOn(UserController.class).updateUser(id, userById)).withRel("update-user"));
+        model.add(linkTo(methodOn(UserController.class).deleteUser(id)).withRel("delete-user"));
+
+        return ResponseEntity.ok(model);
     }
 
+    @Operation(summary = "Получить всех пользователей")
     @GetMapping()
-    public ResponseEntity<List<UserDto>> getAllUsers() {
-        return ResponseEntity.ok(userService.allUsers());
+    public ResponseEntity<List<EntityModel<UserDto>>> getAllUsers() {
+        List<UserDto> userDtos = userService.allUsers();
+
+        List<EntityModel<UserDto>> model = userDtos.stream()
+                .map(u -> EntityModel.of(u,
+                        linkTo(methodOn(UserController.class)
+                                .getAllUsers())
+                                .withRel("all-users")))
+                .collect(Collectors.toList());
+
+        return ResponseEntity.ok(model);
     }
 
+    @Operation(summary = "Обновить пользователя по ID")
+    @ApiResponses({
+            @ApiResponse(responseCode = "400", description = "Ввели не валидные данные пользователя"),
+            @ApiResponse(responseCode = "200", description = "Пользователь найден и обновлен"),
+            @ApiResponse(responseCode = "404", description = "Пользователь не найден")
+    })
     @PutMapping("/{id}")
-    public ResponseEntity<String> updateUser(@PathVariable String id, @RequestBody @Valid UserDto userDto) {
-        return ResponseEntity.ok("Has been updated user with id: " + userService.updateUser(id, userDto));
+    public ResponseEntity<EntityModel<Map<String, String>>> updateUser(@PathVariable String id, @RequestBody @Valid UserDto userDto) {
+        String idOfUser = userService.updateUser(id, userDto);
+
+        EntityModel<Map<String, String>> model = EntityModel.of(Map.of(
+                "message", "User has been updated",
+                "id", idOfUser));
+        model.add(linkTo(methodOn(UserController.class).getUser(idOfUser)).withSelfRel());
+
+        return ResponseEntity.ok(model);
     }
 
+    @Operation(summary = "Удалить пользователя по ID")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Пользователь найден и удален"),
+            @ApiResponse(responseCode = "404", description = "Пользователь не найден")
+    })
     @DeleteMapping("/{id}")
-    public ResponseEntity<Map<String, String>> deleteUser(@PathVariable String id) {
+    public ResponseEntity<EntityModel<Map<String, String>>> deleteUser(@PathVariable String id) {
         userService.deleteUser(id);
-        return ResponseEntity.ok(Map.of("message", "User deleted", "id", id));
+
+        EntityModel<Map<String, String>> model = EntityModel.of(Map.of(
+           "message", "User deleted",
+           "id", id
+        ));
+        model.add(linkTo(methodOn(UserController.class).getAllUsers()).withRel("all-users"));
+
+        return ResponseEntity.ok(model);
     }
 
 }
